@@ -1,6 +1,9 @@
 # High-Accuracy, Low-Latency Local STT on a GTX 1080 Ti (NVIDIA Parakeet TDT + Speaches)
 
-If you are self-hosting an OpenAI-compatible Speech-to-Text (`/v1/audio/transcriptions`) endpoint for Push-to-Talk or VAD-segmented voice commands and want a major accuracy and speed upgrade over `faster-whisper-base`, **NVIDIA Parakeet TDT 0.6B** running inside **Speaches** works great on older Pascal GPUs like the **GTX 1080 Ti (11 GB)**.
+If you are self-hosting an OpenAI-compatible Speech-to-Text (`/v1/audio/transcriptions`) endpoint for Push-to-Talk or VAD-segmented voice commands and want a major accuracy and speed upgrade over `faster-whisper-base`, **NVIDIA Parakeet TDT 0.6B** running inside **Speaches** works great on older Pascal GPUs like the **GTX 1080 Ti (11 GB)**.  
+
+Keep in mind this needs to be setup in a Linux environment, I would recommend trying the Arch based Omarchy distro out simply because it was extremely fast to get setup (and this is all CLI stuff anyway) but any Linux will work.
+If you are brand new to Linux, overall support will be better using a Debian based system like Mint or Ubuntu.  If you are already running Windows, look into 'WSL' which is Linux in a Powershell.
 
 ---
 
@@ -61,7 +64,8 @@ curl -s -X POST "http://127.0.0.1:8000/v1/audio/transcriptions" \
   -F "model=istupakov/parakeet-tdt-0.6b-v3-onnx"
 ```
 
-Once verified, configure your OpenAI-compatible client app with:
+Once verified, configure Callsign (your OpenAI-compatible client app) with:
 
 * **Server / Base URL:** `http://YOUR_SERVER_IP:8000/v1` *(use lowercase `/v1`, and do not append `/audio/transcriptions`)*
 * **Model:** `istupakov/parakeet-tdt-0.6b-v3-onnx`
+* **Encryption Key:** Not required.

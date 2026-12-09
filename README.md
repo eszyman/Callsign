@@ -27,6 +27,10 @@ Chat and Commands each have a gesture. Chat and Mixed start on **Press twice**. 
 
 A recording longer than 30 seconds sends itself. The Cancel button on the desk still drops a line that is already being transcribed.
 
+A recording with no signal at all (level 0.000) plays a low "dud" buzz instead of the usual problem tone, because that usually means the microphone has dropped out. Three of those in a row reopen the microphone by themselves. The desk also has a **Reopen microphone** button and a **Microphone setup** link that jumps to that part of Setup.
+
+Text fields take Ctrl+C, Ctrl+X, Ctrl+V, and Ctrl+A, and a right-click gives Cut, Copy, Paste, and Select all. The API key field can be pasted into but not copied out of. Text on the pages can be selected with the mouse and copied, and **Copy log** on the desk copies the whole log.
+
 Command macros wait between keys (100 ms unless you change it) so a sequence such as Tab, 0, 8 can open a radio menu. Setup, next to each button, chooses the gesture. Next to the commands button, one slider sets the gap between keys and another sets a wait before the first key. A sequence that already contains `delay:120` keeps that wait.
 
 While you are typing in Callsign's own fields, the keyboard talk button is released so the key can be typed.

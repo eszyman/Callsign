@@ -201,6 +201,25 @@ fn status_column(app: &mut CallsignApp, ui: &mut egui::Ui) {
         if let Some(err) = app.audio.error() {
             ui.label(RichText::new(err).size(12.5).color(theme::RED));
         }
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            if ui
+                .button("Reopen microphone")
+                .on_hover_text("Closes and opens the microphone again. Use it when the meter stops moving.")
+                .clicked()
+            {
+                app.reopen_mic();
+            }
+            ui.add_space(6.0);
+            if ui
+                .link(RichText::new("Microphone setup").size(13.0).color(theme::AMBER))
+                .on_hover_text("Opens Setup at the Microphone section.")
+                .clicked()
+            {
+                app.page = Page::Setup;
+                app.scroll_to_mic = true;
+            }
+        });
         ui.add_space(14.0);
         let hold = app.shown_gesture() == Gesture::Hold;
         let (label, fill, ink, enabled) = talk_style(app.phase, hold);
@@ -381,7 +400,8 @@ fn outcome_column(app: &mut CallsignApp, ui: &mut egui::Ui) {
             .hint_text("bandits high, two o'clock")
             .desired_width(width)
             .font(TextStyle::Body);
-        let response = ui.add(edit);
+        let mut response = ui.add(edit);
+        text_menu(&mut response, &mut app.try_line, Field::Line);
         let enter = response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
         let idle = app.phase == Phase::Idle;
         if (ui.add_enabled(idle, egui::Button::new("Run")).clicked() || enter) && idle {
@@ -389,12 +409,28 @@ fn outcome_column(app: &mut CallsignApp, ui: &mut egui::Ui) {
         }
     });
     ui.add_space(14.0);
-    ui.label(
-        RichText::new("LOG")
-            .size(11.0)
-            .color(theme::FAINT)
-            .extra_letter_spacing(1.1),
-    );
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new("LOG")
+                .size(11.0)
+                .color(theme::FAINT)
+                .extra_letter_spacing(1.1),
+        );
+        ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui
+                .add_enabled(!app.events.is_empty(), egui::Button::new("Copy log").small())
+                .on_hover_text("Copies every line of the log to the clipboard.")
+                .clicked()
+            {
+                let text: String = app
+                    .events
+                    .iter()
+                    .map(|entry| format!("{} {}\n", entry.time, entry.message))
+                    .collect();
+                ui.ctx().copy_text(text);
+            }
+        });
+    });
     ui.add_space(4.0);
     let height = ui.available_height().max(160.0);
     egui::Frame::new()
@@ -497,11 +533,12 @@ fn commands_page(app: &mut CallsignApp, ui: &mut egui::Ui) {
         ui.add_space(10.0);
         ui.horizontal(|ui| {
             let width = (ui.available_width() - 92.0).max(140.0);
-            let response = ui.add(
+            let mut response = ui.add(
                 egui::TextEdit::singleline(&mut app.command_test)
                     .hint_text("gear up")
                     .desired_width(width),
             );
+            text_menu(&mut response, &mut app.command_test, Field::Line);
             let enter =
                 response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
             let idle = app.phase == Phase::Idle;
@@ -555,11 +592,12 @@ fn commands_page(app: &mut CallsignApp, ui: &mut egui::Ui) {
                 app.import_commands();
             }
         });
-        ui.add(
+        let mut response = ui.add(
             egui::TextEdit::singleline(&mut app.import_path)
                 .hint_text("Path to a command file")
                 .desired_width(f32::INFINITY),
         );
+        text_menu(&mut response, &mut app.import_path, Field::Line);
         if !app.import_note.is_empty() {
             let color = if app.import_note.contains("isn't") || app.import_note.contains("Couldn't")
             {
@@ -573,11 +611,12 @@ fn commands_page(app: &mut CallsignApp, ui: &mut egui::Ui) {
         }
         ui.add_space(14.0);
         ui.label(RichText::new("Search").size(12.0).color(theme::FAINT));
-        ui.add(
+        let mut response = ui.add(
             egui::TextEdit::singleline(&mut app.command_query)
                 .hint_text("Name, phrase, or keys")
                 .desired_width(f32::INFINITY),
         );
+        text_menu(&mut response, &mut app.command_query, Field::Line);
         let mut groups: Vec<String> = Vec::new();
         for command in app.config.commands() {
             if !groups.iter().any(|group| group == &command.group) {
@@ -733,13 +772,13 @@ fn command_row(
                     .color(theme::FAINT),
             );
             let mut blob = app.config.commands()[index].phrases.join("\n");
-            let changed = ui
-                .add(
-                    egui::TextEdit::multiline(&mut blob)
-                        .desired_rows(3)
-                        .desired_width(f32::INFINITY),
-                )
-                .changed();
+            let mut response = ui.add(
+                egui::TextEdit::multiline(&mut blob)
+                    .desired_rows(3)
+                    .desired_width(f32::INFINITY),
+            );
+            text_menu(&mut response, &mut blob, Field::Multiline);
+            let changed = response.changed();
             if changed {
                 let phrases: Vec<String> = if blob.is_empty() {
                     vec![String::new()]
@@ -981,7 +1020,11 @@ fn setup_page(app: &mut CallsignApp, ui: &mut egui::Ui) {
             );
         }
         ui.add_space(18.0);
-        section(ui, "Microphone");
+        let mic_heading = section_response(ui, "Microphone");
+        if app.scroll_to_mic {
+            app.scroll_to_mic = false;
+            mic_heading.scroll_to_me(Some(egui::Align::TOP));
+        }
         ui.label(
             RichText::new(
                 "The mic stays open so the level meter can move. Samples are kept only while a talk gesture is running.",
@@ -1085,11 +1128,12 @@ fn setup_page(app: &mut CallsignApp, ui: &mut egui::Ui) {
         ui.add_space(10.0);
         labeled(ui, "Server", &mut app.config.stt.api_base);
         ui.label(RichText::new("API key").size(12.0).color(theme::FAINT));
-        ui.add(
+        let mut response = ui.add(
             egui::TextEdit::singleline(&mut app.config.stt.api_key)
                 .password(true)
                 .desired_width(f32::INFINITY),
         );
+        text_menu(&mut response, &mut app.config.stt.api_key, Field::Secret);
         labeled(ui, "Server model", &mut app.config.stt.api_model);
         ui.add_space(18.0);
         section(ui, "Injection");
@@ -1282,17 +1326,134 @@ fn sequence_preview(ui: &mut egui::Ui, sequence: &str) {
 fn labeled(ui: &mut egui::Ui, label: &str, text: &mut String) {
     ui.add_space(4.0);
     ui.label(RichText::new(label).size(12.0).color(theme::FAINT));
-    ui.add(egui::TextEdit::singleline(text).desired_width(f32::INFINITY));
+    let mut response = ui.add(egui::TextEdit::singleline(text).desired_width(f32::INFINITY));
+    text_menu(&mut response, text, Field::Line);
 }
 
 fn labeled_mono(ui: &mut egui::Ui, label: &str, text: &mut String) {
     ui.add_space(4.0);
     ui.label(RichText::new(label).size(12.0).color(theme::FAINT));
-    ui.add(
+    let mut response = ui.add(
         egui::TextEdit::singleline(text)
             .desired_width(f32::INFINITY)
             .font(TextStyle::Monospace),
     );
+    text_menu(&mut response, text, Field::Line);
+}
+
+/// Right-click menu for a text field: Cut, Copy, Paste, and Select all.
+/// Ctrl+X, Ctrl+C, Ctrl+V, and Ctrl+A also work while the field has focus.
+/// A secret field (the API key) can be pasted into but not copied out of.
+fn text_menu(response: &mut egui::Response, text: &mut String, field: Field) {
+    let secret = field == Field::Secret;
+    let id = response.id;
+    let mut edited = false;
+    response.context_menu(|ui| {
+        let ctx = ui.ctx().clone();
+        let mut state = egui::text_edit::TextEditState::load(&ctx, id).unwrap_or_default();
+        let len = text.chars().count();
+        let (start, end) = state
+            .cursor
+            .char_range()
+            .map(|range| {
+                let [a, b] = range.sorted_cursors();
+                (a.index.0.min(len), b.index.0.min(len))
+            })
+            .unwrap_or((0, len));
+        // With no selection, Copy and Cut act on the whole field.
+        let (start, end) = if start == end { (0, len) } else { (start, end) };
+        let picked = char_slice(text, start, end);
+        let has_text = !picked.is_empty();
+        if ui
+            .add_enabled(!secret && has_text, egui::Button::new("Cut"))
+            .clicked()
+        {
+            ctx.copy_text(picked.clone());
+            replace_chars(text, start, end, "");
+            set_cursor(&mut state, start, start);
+            state.clone().store(&ctx, id);
+            edited = true;
+            ui.close();
+        }
+        if ui
+            .add_enabled(!secret && has_text, egui::Button::new("Copy"))
+            .clicked()
+        {
+            ctx.copy_text(picked);
+            ui.close();
+        }
+        if ui.button("Paste").clicked() {
+            if let Some(clip) = read_clipboard() {
+                // Paste replaces a selection, or goes at the cursor.
+                let (from, to) = state
+                    .cursor
+                    .char_range()
+                    .map(|range| {
+                        let [a, b] = range.sorted_cursors();
+                        (a.index.0.min(len), b.index.0.min(len))
+                    })
+                    .unwrap_or((len, len));
+                let clip = if field == Field::Multiline {
+                    clip
+                } else {
+                    clip.replace(['\r', '\n'], "")
+                };
+                replace_chars(text, from, to, &clip);
+                let caret = from + clip.chars().count();
+                set_cursor(&mut state, caret, caret);
+                state.clone().store(&ctx, id);
+                edited = true;
+            }
+            ui.close();
+        }
+        if ui
+            .add_enabled(len > 0, egui::Button::new("Select all"))
+            .clicked()
+        {
+            set_cursor(&mut state, 0, len);
+            state.clone().store(&ctx, id);
+            ctx.memory_mut(|memory| memory.request_focus(id));
+            ui.close();
+        }
+    });
+    if edited {
+        response.mark_changed();
+    }
+}
+
+/// What kind of text field the right-click menu is on. A single-line field
+/// drops pasted line breaks. A secret field can't be copied out of.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Field {
+    Line,
+    Multiline,
+    Secret,
+}
+
+fn set_cursor(state: &mut egui::text_edit::TextEditState, from: usize, to: usize) {
+    state.cursor.set_char_range(Some(egui::text::CCursorRange::two(
+        egui::text::CCursor::new(from),
+        egui::text::CCursor::new(to),
+    )));
+}
+
+fn char_slice(text: &str, start: usize, end: usize) -> String {
+    text.chars().skip(start).take(end.saturating_sub(start)).collect()
+}
+
+fn replace_chars(text: &mut String, start: usize, end: usize, with: &str) {
+    let byte = |index: usize| {
+        text.char_indices()
+            .nth(index)
+            .map(|(byte, _)| byte)
+            .unwrap_or(text.len())
+    };
+    let (from, to) = (byte(start), byte(end));
+    text.replace_range(from..to, with);
+}
+
+fn read_clipboard() -> Option<String> {
+    arboard::Clipboard::new().ok()?.get_text().ok()
 }
 
 fn version_section(app: &mut CallsignApp, ui: &mut egui::Ui) {
@@ -1352,12 +1513,17 @@ fn version_section(app: &mut CallsignApp, ui: &mut egui::Ui) {
 }
 
 fn section(ui: &mut egui::Ui, title: &str) {
-    ui.label(
+    let _ = section_response(ui, title);
+}
+
+fn section_response(ui: &mut egui::Ui, title: &str) -> egui::Response {
+    let response = ui.label(
         RichText::new(title)
             .font(theme::display_font(26.0))
             .color(theme::TEXT),
     );
     ui.add_space(2.0);
+    response
 }
 
 fn segment(ui: &mut egui::Ui, mode: &mut Mode) {
@@ -1549,6 +1715,18 @@ fn format_bytes(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replace_chars_counts_characters_not_bytes() {
+        let mut text = String::from("ö-key");
+        assert_eq!(char_slice(&text, 2, 5), "key");
+        replace_chars(&mut text, 1, 2, "+");
+        assert_eq!(text, "ö+key");
+        replace_chars(&mut text, 5, 5, "!");
+        assert_eq!(text, "ö+key!");
+        replace_chars(&mut text, 0, 6, "");
+        assert!(text.is_empty());
+    }
 
     fn sample(name: &str, group: &str, phrase: &str, sequence: &str) -> Command {
         Command {

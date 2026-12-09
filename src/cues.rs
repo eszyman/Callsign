@@ -14,6 +14,8 @@ pub enum CueKind {
     CommandSent,
     Cancel,
     Problem,
+    /// A flat, sagging buzz for a recording with no signal: the mic is dead.
+    DeadMic,
     AllPilots,
     Friendly,
 }
@@ -166,6 +168,7 @@ fn render_cue(kind: CueKind, amp: f32, rate: u32) -> Vec<f32> {
             samples.extend(tone(174.0, 120, amp, rate));
             samples
         }
+        CueKind::DeadMic => dud(amp, rate),
         CueKind::AllPilots => {
             let mut samples = tone(784.0, 40, amp * 0.7, rate);
             samples.extend(silence(16, rate));
@@ -179,6 +182,31 @@ fn render_cue(kind: CueKind, amp: f32, rate: u32) -> Vec<f32> {
             samples
         }
     }
+}
+
+/// A low, buzzy note that sags in pitch and flutters: the "dud" sound.
+fn dud(amp: f32, rate: u32) -> Vec<f32> {
+    let count = frames(420, rate).max(1);
+    let fade = (rate as usize / 100).clamp(1, count / 2);
+    let mut phase = 0.0f32;
+    (0..count)
+        .map(|i| {
+            let progress = i as f32 / count as f32;
+            let t = i as f32 / rate as f32;
+            // Glide from 150 Hz down to about 60 Hz, with a slow wobble.
+            let freq = 150.0 - 90.0 * progress + 6.0 * (t * 9.0 * std::f32::consts::TAU).sin();
+            phase = (phase + freq / rate as f32).fract();
+            // Sawtooth for the buzz, softened so it is not harsh.
+            let saw = 2.0 * phase - 1.0;
+            let flutter = 0.7 + 0.3 * (t * 23.0 * std::f32::consts::TAU).sin();
+            let env = if i < fade {
+                i as f32 / fade as f32
+            } else {
+                (1.0 - progress).powf(0.6)
+            };
+            saw * 0.8 * amp * flutter * env
+        })
+        .collect()
 }
 
 fn silence(ms: u64, rate: u32) -> Vec<f32> {
@@ -205,4 +233,18 @@ fn tone(freq: f32, ms: u64, amp: f32, rate: u32) -> Vec<f32> {
 
 fn frames(ms: u64, rate: u32) -> usize {
     (rate as u64 * ms / 1000) as usize
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dud_is_low_short_and_within_volume() {
+        let amp = 0.2;
+        let samples = render_cue(CueKind::DeadMic, amp, 48_000);
+        assert!(samples.len() > 48_000 / 4 && samples.len() < 48_000);
+        assert!(samples.iter().all(|s| s.abs() <= amp));
+        assert!(samples.iter().any(|s| s.abs() > amp * 0.3));
+    }
 }

@@ -25,6 +25,14 @@ use crate::sticks::StickHub;
 use crate::stt::{self, SttCommand};
 use crate::theme;
 
+/// Silent recordings in a row before the microphone is reopened.
+const DEAD_MIC_REOPEN_AFTER: u32 = 3;
+
+/// A level that prints as 0.000 means the mic delivered no signal at all.
+fn is_dead_level(level: f32) -> bool {
+    level < 0.0005
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Page {
     Operate,
@@ -112,6 +120,10 @@ pub struct CallsignApp {
     applied_channel_ptt: String,
     channel_stick_down: bool,
     applied_audio: Option<String>,
+    /// Silent clips in a row. Three in a row reopens the microphone.
+    dead_mic_streak: u32,
+    /// Set by the Desk link so Setup scrolls to the Microphone section once.
+    pub(crate) scroll_to_mic: bool,
     edit_snapshot: String,
     dirty: bool,
     last_edit: Instant,
@@ -194,6 +206,8 @@ impl CallsignApp {
             applied_channel_ptt,
             channel_stick_down: false,
             applied_audio,
+            dead_mic_streak: 0,
+            scroll_to_mic: false,
             edit_snapshot,
             dirty: false,
             last_edit: Instant::now(),
@@ -527,6 +541,7 @@ impl CallsignApp {
     pub(crate) fn reopen_mic(&mut self) {
         self.audio.open(self.config.audio_device.as_deref());
         self.applied_audio = self.config.audio_device.clone();
+        self.dead_mic_streak = 0;
         self.refresh_mics();
     }
 
@@ -843,6 +858,11 @@ impl CallsignApp {
             return;
         }
         let level = resample::rms(&samples);
+        if is_dead_level(level) {
+            self.dead_mic_clip(level);
+            return;
+        }
+        self.dead_mic_streak = 0;
         if level < self.config.silence_rms {
             self.fail_listen(&format!(
                 "Too quiet (level {level:.3}). Move closer, or lower the silence gate in Setup."
@@ -978,6 +998,35 @@ impl CallsignApp {
         self.push_log(LogKind::Problem, message.to_string());
     }
 
+    /// A clip with no signal at all. The mic has usually dropped out, so play
+    /// the dud cue, and after three in a row reopen the microphone.
+    fn dead_mic_clip(&mut self, level: f32) {
+        self.dead_mic_streak += 1;
+        self.phase = Phase::Idle;
+        self.gesture_mode = None;
+        self.cue(CueKind::DeadMic);
+        let message = format!(
+            "Too quiet (level {level:.3}). Move closer, or lower the silence gate in Setup."
+        );
+        if self.dead_mic_streak >= DEAD_MIC_REOPEN_AFTER {
+            self.reopen_mic();
+            self.set_outcome(
+                "Microphone reopened",
+                &format!(
+                    "{DEAD_MIC_REOPEN_AFTER} silent recordings in a row. Callsign reopened the microphone. Try again."
+                ),
+            );
+            self.push_log(LogKind::Problem, message);
+            self.push_log(
+                LogKind::System,
+                format!("{DEAD_MIC_REOPEN_AFTER} silent recordings in a row. Reopened the microphone."),
+            );
+        } else {
+            self.set_outcome("Didn't catch that", &message);
+            self.push_log(LogKind::Problem, message);
+        }
+    }
+
     fn cue(&mut self, kind: CueKind) {
         if self.config.cues {
             self.cues.play(kind, self.config.cue_volume);
@@ -1083,5 +1132,18 @@ fn command_binding(text: &str) -> Option<Result<crate::keys::Chord, String>> {
         None
     } else {
         Some(keys::parse_ptt(text))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_level_that_prints_as_zero_counts_as_dead() {
+        assert!(is_dead_level(0.0));
+        assert!(is_dead_level(0.0004));
+        assert!(!is_dead_level(0.001));
+        assert!(!is_dead_level(0.02));
     }
 }

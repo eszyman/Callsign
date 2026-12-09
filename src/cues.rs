@@ -8,9 +8,15 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CueKind {
     Listen,
+    /// Start tone when the line will go to friendly chat: a little lower.
+    ListenFriendly,
     Ready,
+    /// The "next press sends" tick on the friendly channel: a little lower.
+    ReadyFriendly,
     Working,
     ChatSent,
+    /// Chat sent on the friendly (team) channel: the sent tone, falling.
+    FriendlySent,
     CommandSent,
     Cancel,
     Problem,
@@ -152,12 +158,20 @@ where
 fn render_cue(kind: CueKind, amp: f32, rate: u32) -> Vec<f32> {
     match kind {
         CueKind::Listen => tone(880.0, 45, amp, rate),
+        CueKind::ListenFriendly => tone(740.0, 45, amp, rate),
         CueKind::Ready => tone(1480.0, 28, amp * 0.5, rate),
+        CueKind::ReadyFriendly => tone(1245.0, 28, amp * 0.5, rate),
         CueKind::Working => tone(660.0, 55, amp, rate),
         CueKind::ChatSent => {
             let mut samples = tone(523.0, 70, amp, rate);
             samples.extend(silence(18, rate));
             samples.extend(tone(784.0, 90, amp, rate));
+            samples
+        }
+        CueKind::FriendlySent => {
+            let mut samples = tone(784.0, 70, amp, rate);
+            samples.extend(silence(18, rate));
+            samples.extend(tone(523.0, 90, amp, rate));
             samples
         }
         CueKind::CommandSent => tone(698.0, 90, amp, rate),

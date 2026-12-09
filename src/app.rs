@@ -313,7 +313,11 @@ impl CallsignApp {
         let (phase, effect) = phase::on_up(self.phase, now, self.config.long_press_ms, hold);
         self.phase = phase;
         if opener && matches!(self.phase, Phase::Listening { opener_down: false }) {
-            self.cue(CueKind::Ready);
+            self.cue(if self.capture_is_friendly_chat() {
+                CueKind::ReadyFriendly
+            } else {
+                CueKind::Ready
+            });
         }
         self.apply(effect);
     }
@@ -694,6 +698,19 @@ impl CallsignApp {
         self.channel_stick_down = down;
     }
 
+    /// The running gesture will go to chat on the friendly channel, so its
+    /// start and ready tones are the lower friendly ones. Commands keep the
+    /// normal tones.
+    fn capture_is_friendly_chat(&self) -> bool {
+        let mode = self.gesture_mode.unwrap_or(self.config.mode);
+        mode != Mode::Command
+            && self
+                .config
+                .chat()
+                .active()
+                .is_some_and(|profile| plan::is_friendly_channel(&profile.name))
+    }
+
     fn toggle_channel(&mut self) {
         let Some(next) = self.config.chat().next_profile() else {
             self.push_log(
@@ -709,7 +726,7 @@ impl CallsignApp {
             .active()
             .map(|profile| profile.name.clone())
             .unwrap_or_else(|| "Chat".into());
-        let friendly = name.to_lowercase().contains("friend");
+        let friendly = plan::is_friendly_channel(&name);
         self.cue(if friendly {
             CueKind::Friendly
         } else {
@@ -819,7 +836,11 @@ impl CallsignApp {
                 self.utterance = self.epoch.fetch_add(1, Ordering::SeqCst) + 1;
                 self.audio.start_capture();
                 self.capture_started = Some(Instant::now());
-                self.cue(CueKind::Listen);
+                self.cue(if self.capture_is_friendly_chat() {
+                    CueKind::ListenFriendly
+                } else {
+                    CueKind::Listen
+                });
             }
             Effect::DiscardCapture => {
                 self.epoch.fetch_add(1, Ordering::SeqCst);
@@ -935,7 +956,7 @@ impl CallsignApp {
             self.push_log(kind, format!("{} — {}", dispatch.headline, dispatch.detail));
             return;
         }
-        let abort = if dispatch.cue == CueKind::ChatSent {
+        let abort = if matches!(dispatch.cue, CueKind::ChatSent | CueKind::FriendlySent) {
             self.config
                 .chat()
                 .active()

@@ -6,8 +6,6 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender};
 
-use serde::Deserialize;
-
 use crate::bus::WorkerEvent;
 use crate::config::{Config, SttEngine};
 use crate::resample;
@@ -175,14 +173,67 @@ fn transcribe_http(samples: &[f32], settings: &SttSettings) -> Result<String, St
         let snippet: String = body.chars().take(180).collect();
         return Err(format!("Speech server returned {status}. {snippet}"));
     }
-    let parsed: Transcript = serde_json::from_str(&body)
-        .map_err(|_| "Speech server returned something that wasn't a transcript.".to_string())?;
-    Ok(parsed.text)
+    transcript_from_body(&body)
 }
 
-#[derive(Deserialize)]
-struct Transcript {
-    text: String,
+/// OpenAI `{"text": "..."}`, verbose JSON whose words live on `segments`,
+/// a JSON string, or a plain-text body. A 200 that only carries `error`
+/// stays an error, with a snippet so the cause is visible. A web page (a
+/// wrong address answered by a router or proxy) is refused, so its markup is
+/// never typed into chat.
+fn transcript_from_body(body: &str) -> Result<String, String> {
+    let trimmed = body.trim();
+    if let Ok(value) = serde_json::from_str::<serde_json::Value>(trimmed) {
+        if let Some(text) = transcript_from_json(&value) {
+            return Ok(text);
+        }
+        return Err(not_a_transcript(trimmed));
+    }
+    if trimmed.is_empty() || looks_like_markup(trimmed) {
+        return Err(not_a_transcript(trimmed));
+    }
+    Ok(trimmed.to_string())
+}
+
+/// A body that opens with a tag (`<!DOCTYPE html>`, `<html>`, `<?xml ...>`)
+/// is a page or document, not a transcript.
+fn looks_like_markup(body: &str) -> bool {
+    body.trim_start_matches('\u{feff}').starts_with('<')
+}
+
+fn transcript_from_json(value: &serde_json::Value) -> Option<String> {
+    match value {
+        serde_json::Value::String(text) => Some(text.clone()),
+        serde_json::Value::Object(map) => {
+            if let Some(text) = map.get("text").and_then(serde_json::Value::as_str) {
+                return Some(text.to_string());
+            }
+            segments_text(map.get("segments"))
+        }
+        _ => None,
+    }
+}
+
+fn segments_text(value: Option<&serde_json::Value>) -> Option<String> {
+    let segments = value?.as_array()?;
+    let mut text = String::new();
+    let mut found = false;
+    for segment in segments {
+        let Some(piece) = segment.get("text").and_then(serde_json::Value::as_str) else {
+            continue;
+        };
+        text.push_str(piece);
+        found = true;
+    }
+    found.then_some(text)
+}
+
+fn not_a_transcript(body: &str) -> String {
+    let snippet: String = body.chars().take(180).collect();
+    if snippet.is_empty() {
+        return "Speech server returned something that wasn't a transcript. (empty body)".into();
+    }
+    format!("Speech server returned something that wasn't a transcript. {snippet}")
 }
 
 struct ModelCache {
@@ -270,4 +321,57 @@ fn transcribe_local(
         }
     }
     Ok(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn transcript_body_reads_openai_text() {
+        let body = r#"{"text":"alpha bravo","language":"en"}"#;
+        assert_eq!(transcript_from_body(body).unwrap(), "alpha bravo");
+    }
+
+    #[test]
+    fn transcript_body_reads_verbose_segments_without_top_level_text() {
+        let body = r#"{"language":"en","segments":[{"start":0.0,"end":1.2,"text":"alpha "},{"text":"bravo"}]}"#;
+        assert_eq!(transcript_from_body(body).unwrap(), "alpha bravo");
+    }
+
+    #[test]
+    fn transcript_body_reads_plain_text() {
+        assert_eq!(
+            transcript_from_body("  alpha bravo\n").unwrap(),
+            "alpha bravo"
+        );
+    }
+
+    #[test]
+    fn transcript_body_reports_live_error_json() {
+        // Body a local speech server returned (HTTP 200, application/json)
+        // when its CUDA library was missing.
+        let body = r#"{"error":"Library libcublas.so.12 is not found or cannot be loaded"}"#;
+        let err = transcript_from_body(body).unwrap_err();
+        assert!(err.contains("wasn't a transcript"), "{err}");
+        assert!(err.contains("libcublas.so.12"), "{err}");
+    }
+
+    #[test]
+    fn transcript_body_refuses_a_web_page() {
+        for body in [
+            "<!DOCTYPE html><html><head><title>Router login</title></head></html>",
+            "\n  <html><body>Not found</body></html>",
+            "<?xml version=\"1.0\"?><error/>",
+        ] {
+            let err = transcript_from_body(body).unwrap_err();
+            assert!(err.contains("wasn't a transcript"), "{err}");
+        }
+    }
+
+    #[test]
+    fn transcript_body_refuses_an_empty_body() {
+        let err = transcript_from_body("   ").unwrap_err();
+        assert!(err.contains("(empty body)"), "{err}");
+    }
 }

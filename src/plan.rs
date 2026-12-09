@@ -64,9 +64,19 @@ fn plan_chat(input: &PlanInput<'_>) -> Dispatch {
             keys::describe_sequence(&steps)
         ),
         steps,
-        cue: CueKind::ChatSent,
+        cue: if is_friendly_channel(&profile.name) {
+            CueKind::FriendlySent
+        } else {
+            CueKind::ChatSent
+        },
         ok: true,
     }
+}
+
+/// A chat channel named like "Friendly" is the team channel. Its sent tone
+/// falls, the all-pilots one rises, matching the channel switch tones.
+pub(crate) fn is_friendly_channel(name: &str) -> bool {
+    name.to_lowercase().contains("friend")
 }
 
 fn chat_steps(
@@ -242,6 +252,18 @@ mod tests {
 
         let bombs = plan_action(&input(Mode::Command, "drop bombs", &config, false));
         assert!(!bombs.ok);
+    }
+
+    #[test]
+    fn friendly_chat_has_its_own_sent_tone() {
+        let mut config = short_korea();
+        let all = plan_action(&input(Mode::Chat, "bandits high", &config, false));
+        assert_eq!(all.cue, CueKind::ChatSent);
+        let next = config.chat().next_profile().expect("a second channel");
+        config.chat_mut().profile = next;
+        assert!(is_friendly_channel(&config.chat().active().unwrap().name));
+        let team = plan_action(&input(Mode::Chat, "bandits high", &config, false));
+        assert_eq!(team.cue, CueKind::FriendlySent);
     }
 
     #[test]

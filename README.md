@@ -10,7 +10,7 @@ Key output starts **off**. Until you turn it on in Setup, Callsign only shows wh
 
 ## The gesture
 
-Scroll Lock is the default talk key, because IL-2 rarely wants it. A joystick or HOTAS button can be bound as well, and the on-screen Talk button does the same thing. A second key, and a second stick button, can be set to always run Commands even when the header is on Chat. A third key, and a third stick button, flips the chat line between All pilots and Friendly. One press switches it. It does not start listening. A rising tone is All pilots. A falling tone is Friendly.
+Scroll Lock is the default talk key, because IL-2 rarely wants it. A joystick or HOTAS button can be bound as well, and the on-screen Talk button does the same thing. A second key, and a second stick button, can be set to always run Commands even when the header is on Chat. A third key, and a third stick button, flips the chat line between All pilots and Friendly. One press switches it. It does not start listening. A rising tone is All pilots. A falling tone is Friendly. The chat tones follow the channel too. On Friendly the start tone and the "next press sends" tick are a little lower, and the sent tone falls instead of rising. Commands keep the normal tones.
 
 Chat and Commands each have a gesture. Chat and Mixed start on **Press twice**. Commands starts on **Hold to talk**, so a short order can go out on the release.
 
@@ -26,6 +26,10 @@ Chat and Commands each have a gesture. Chat and Mixed start on **Press twice**. 
 2. **Release to send.**
 
 A recording longer than 30 seconds sends itself. The Cancel button on the desk still drops a line that is already being transcribed.
+
+A recording with no signal at all (level 0.000) plays a low "dud" buzz instead of the usual problem tone, because that usually means the microphone has dropped out. Three of those in a row reopen the microphone by themselves. The desk also has a **Reopen microphone** button and a **Microphone setup** link that jumps to that part of Setup.
+
+Text fields take Ctrl+C, Ctrl+X, Ctrl+V, and Ctrl+A, and a right-click gives Cut, Copy, Paste, and Select all. The API key field can be pasted into but not copied out of. Text on the pages can be selected with the mouse and copied, and **Copy log** on the desk copies the whole log.
 
 Command macros wait between keys (100 ms unless you change it) so a sequence such as Tab, 0, 8 can open a radio menu. Setup, next to each button, chooses the gesture. Next to the commands button, one slider sets the gap between keys and another sets a wait before the first key. A sequence that already contains `delay:120` keeps that wait.
 
@@ -119,7 +123,7 @@ Open Controls in the sim and check a binding before you rely on the phrase. A sq
 
 ## Updates
 
-Setup compares this copy with the latest release at <https://github.com/eszyman/Callsign/releases/latest>. It does not download a new program. This source is version 0.3.0. The published Windows build stays the v0.2.0 release until a new `callsign.exe` is published there.
+Setup compares this copy with the latest release at <https://github.com/eszyman/Callsign/releases/latest>. It does not download a new program. This source is version 0.4.0, the same as the v0.4.0 release.
 
 ## Assumptions
 

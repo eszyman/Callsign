@@ -25,6 +25,14 @@ use crate::sticks::StickHub;
 use crate::stt::{self, SttCommand};
 use crate::theme;
 
+/// Silent recordings in a row before the microphone is reopened.
+const DEAD_MIC_REOPEN_AFTER: u32 = 3;
+
+/// A level that prints as 0.000 means the mic delivered no signal at all.
+fn is_dead_level(level: f32) -> bool {
+    level < 0.0005
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Page {
     Operate,
@@ -112,6 +120,10 @@ pub struct CallsignApp {
     applied_channel_ptt: String,
     channel_stick_down: bool,
     applied_audio: Option<String>,
+    /// Silent clips in a row. Three in a row reopens the microphone.
+    dead_mic_streak: u32,
+    /// Set by the Desk link so Setup scrolls to the Microphone section once.
+    pub(crate) scroll_to_mic: bool,
     edit_snapshot: String,
     dirty: bool,
     last_edit: Instant,
@@ -194,6 +206,8 @@ impl CallsignApp {
             applied_channel_ptt,
             channel_stick_down: false,
             applied_audio,
+            dead_mic_streak: 0,
+            scroll_to_mic: false,
             edit_snapshot,
             dirty: false,
             last_edit: Instant::now(),
@@ -299,7 +313,11 @@ impl CallsignApp {
         let (phase, effect) = phase::on_up(self.phase, now, self.config.long_press_ms, hold);
         self.phase = phase;
         if opener && matches!(self.phase, Phase::Listening { opener_down: false }) {
-            self.cue(CueKind::Ready);
+            self.cue(if self.capture_is_friendly_chat() {
+                CueKind::ReadyFriendly
+            } else {
+                CueKind::Ready
+            });
         }
         self.apply(effect);
     }
@@ -527,6 +545,7 @@ impl CallsignApp {
     pub(crate) fn reopen_mic(&mut self) {
         self.audio.open(self.config.audio_device.as_deref());
         self.applied_audio = self.config.audio_device.clone();
+        self.dead_mic_streak = 0;
         self.refresh_mics();
     }
 
@@ -679,6 +698,19 @@ impl CallsignApp {
         self.channel_stick_down = down;
     }
 
+    /// The running gesture will go to chat on the friendly channel, so its
+    /// start and ready tones are the lower friendly ones. Commands keep the
+    /// normal tones.
+    fn capture_is_friendly_chat(&self) -> bool {
+        let mode = self.gesture_mode.unwrap_or(self.config.mode);
+        mode != Mode::Command
+            && self
+                .config
+                .chat()
+                .active()
+                .is_some_and(|profile| plan::is_friendly_channel(&profile.name))
+    }
+
     fn toggle_channel(&mut self) {
         let Some(next) = self.config.chat().next_profile() else {
             self.push_log(
@@ -694,7 +726,7 @@ impl CallsignApp {
             .active()
             .map(|profile| profile.name.clone())
             .unwrap_or_else(|| "Chat".into());
-        let friendly = name.to_lowercase().contains("friend");
+        let friendly = plan::is_friendly_channel(&name);
         self.cue(if friendly {
             CueKind::Friendly
         } else {
@@ -804,7 +836,11 @@ impl CallsignApp {
                 self.utterance = self.epoch.fetch_add(1, Ordering::SeqCst) + 1;
                 self.audio.start_capture();
                 self.capture_started = Some(Instant::now());
-                self.cue(CueKind::Listen);
+                self.cue(if self.capture_is_friendly_chat() {
+                    CueKind::ListenFriendly
+                } else {
+                    CueKind::Listen
+                });
             }
             Effect::DiscardCapture => {
                 self.epoch.fetch_add(1, Ordering::SeqCst);
@@ -843,6 +879,11 @@ impl CallsignApp {
             return;
         }
         let level = resample::rms(&samples);
+        if is_dead_level(level) {
+            self.dead_mic_clip(level);
+            return;
+        }
+        self.dead_mic_streak = 0;
         if level < self.config.silence_rms {
             self.fail_listen(&format!(
                 "Too quiet (level {level:.3}). Move closer, or lower the silence gate in Setup."
@@ -915,7 +956,7 @@ impl CallsignApp {
             self.push_log(kind, format!("{} — {}", dispatch.headline, dispatch.detail));
             return;
         }
-        let abort = if dispatch.cue == CueKind::ChatSent {
+        let abort = if matches!(dispatch.cue, CueKind::ChatSent | CueKind::FriendlySent) {
             self.config
                 .chat()
                 .active()
@@ -976,6 +1017,35 @@ impl CallsignApp {
         self.cue(CueKind::Problem);
         self.set_outcome("Didn't catch that", message);
         self.push_log(LogKind::Problem, message.to_string());
+    }
+
+    /// A clip with no signal at all. The mic has usually dropped out, so play
+    /// the dud cue, and after three in a row reopen the microphone.
+    fn dead_mic_clip(&mut self, level: f32) {
+        self.dead_mic_streak += 1;
+        self.phase = Phase::Idle;
+        self.gesture_mode = None;
+        self.cue(CueKind::DeadMic);
+        let message = format!(
+            "Too quiet (level {level:.3}). Move closer, or lower the silence gate in Setup."
+        );
+        if self.dead_mic_streak >= DEAD_MIC_REOPEN_AFTER {
+            self.reopen_mic();
+            self.set_outcome(
+                "Microphone reopened",
+                &format!(
+                    "{DEAD_MIC_REOPEN_AFTER} silent recordings in a row. Callsign reopened the microphone. Try again."
+                ),
+            );
+            self.push_log(LogKind::Problem, message);
+            self.push_log(
+                LogKind::System,
+                format!("{DEAD_MIC_REOPEN_AFTER} silent recordings in a row. Reopened the microphone."),
+            );
+        } else {
+            self.set_outcome("Didn't catch that", &message);
+            self.push_log(LogKind::Problem, message);
+        }
     }
 
     fn cue(&mut self, kind: CueKind) {
@@ -1083,5 +1153,18 @@ fn command_binding(text: &str) -> Option<Result<crate::keys::Chord, String>> {
         None
     } else {
         Some(keys::parse_ptt(text))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_level_that_prints_as_zero_counts_as_dead() {
+        assert!(is_dead_level(0.0));
+        assert!(is_dead_level(0.0004));
+        assert!(!is_dead_level(0.001));
+        assert!(!is_dead_level(0.02));
     }
 }

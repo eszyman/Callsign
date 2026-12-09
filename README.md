@@ -123,7 +123,7 @@ Open Controls in the sim and check a binding before you rely on the phrase. A sq
 
 ## Updates
 
-Setup compares this copy with the latest release at <https://github.com/eszyman/Callsign/releases/latest>. It does not download a new program. This source is version 0.3.0. The published Windows build stays the v0.2.0 release until a new `callsign.exe` is published there.
+Setup compares this copy with the latest release at <https://github.com/eszyman/Callsign/releases/latest>. It does not download a new program. This source is version 0.4.0, the same as the v0.4.0 release.
 
 ## Assumptions
 

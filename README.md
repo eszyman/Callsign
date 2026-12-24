@@ -140,7 +140,7 @@ Mute sets the volume to 0 and unmute sets it to 100%. The microphone mute, read 
 
 ## Updates
 
-Setup compares this copy with the latest release at <https://github.com/eszyman/Callsign/releases/latest>. It does not download a new program. This source is version 0.4.0, the same as the v0.4.0 release.
+Setup compares this copy with the latest release at <https://github.com/eszyman/Callsign/releases/latest>. It does not download a new program. This source is version 0.5.0, the same as the v0.5.0 release.
 
 ## Assumptions
 

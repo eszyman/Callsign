@@ -31,7 +31,7 @@ A recording with no signal at all (level 0.000) plays a low "dud" buzz instead o
 
 Text fields take Ctrl+C, Ctrl+X, Ctrl+V, and Ctrl+A, and a right-click gives Cut, Copy, Paste, and Select all. The API key field can be pasted into but not copied out of. Text on the pages can be selected with the mouse and copied, and **Copy log** on the desk copies the whole log.
 
-Command macros wait between keys (100 ms unless you change it) so a sequence such as Tab, 0, 8 can open a radio menu. Setup, next to each button, chooses the gesture. Next to the commands button, one slider sets the gap between keys and another sets a wait before the first key. A sequence that already contains `delay:120` keeps that wait.
+Command macros wait between keys (100 ms unless you change it) so a sequence such as Tab, 0, 8 can open a radio menu. Setup, next to each button, chooses the gesture. Next to the commands button, one slider sets the gap between keys, another sets a wait before the first key, and a third sets how long each key is held (80 ms unless you change it). A sequence that already contains `delay:120` keeps that wait.
 
 While you are typing in Callsign's own fields, the keyboard talk button is released so the key can be typed.
 
@@ -120,6 +120,23 @@ Callsign writes its own config the first time you change something. On Linux tha
 The file is the Korea map as flown, including stores, flares, gunner orders, and bailout. Those rows are enabled in the file. Key output in Setup still starts off, so nothing is typed until you turn that on. A few rows have an empty key sequence and stay disabled. Those are axes, or the second half of a control that has no single key. Wheel brakes are in the file. Callsign taps the key. It does not hold it down.
 
 Open Controls in the sim and check a binding before you rely on the phrase. A squadron that has rebound the keyboard will not match this file.
+
+## Controlling IL2-SRS by voice
+
+Callsign can work the radios in [IL2-SRS Community Edition](https://github.com/riaanjutte/IL2-SimpleRadioStandalone) without any keybinds. It sends commands to the port the SRS client opens on the same PC (4330), so the sim does not need focus. Key output has to be on in Setup.
+
+On the Commands page, **Add SRS radio commands** adds phrases for both radios: "channel five" (radio 1), "radio two channel five", "radio one channel up", "mute radio two", "unmute radio two", "radio one half volume", "select radio two". To write your own, put one of these where the keys go:
+
+| Action | Sequence |
+| --- | --- |
+| Radio 1 to channel 5 | `srs:channel:1:5` |
+| Next or previous channel | `srs:up:1`, `srs:down:1` |
+| Select radio 2, or the intercom | `srs:select:2`, `srs:select:0` |
+| Radio 1 to half volume | `srs:volume:1:50` |
+
+SRS only accepts single steps on that port, so Callsign reaches a channel by stepping. SRS builds with the local status API (after 1.0.6.0 beta 1) say which channel they are on, and Callsign steps from there and checks the result. For older versions, turn off **Wrap Next Radio** in SRS and tick the matching box in Setup. Callsign then steps down to channel 1 and counts up. It cannot check the result, and the radio passes through other channels on the way.
+
+Mute sets the volume to 0 and unmute sets it to 100%. The microphone mute, read status, and push-to-talk are not on that port. The first two still work as SRS keybinds: bind a key in SRS and use it in a Callsign command. SRS checks the keyboard about every 40 ms, so raise the key hold in Setup if it misses one. Callsign taps keys, so neither way works for push-to-talk.
 
 ## Updates
 

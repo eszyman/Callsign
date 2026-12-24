@@ -12,12 +12,18 @@ use crate::bus::WorkerEvent;
 use crate::cues::CueKind;
 use crate::focus;
 use crate::keys::{NamedKey, Step};
+use crate::srs;
+
+/// How long a chat key stays down.
+pub const CHAT_HOLD_MS: u64 = 25;
 
 pub struct InjectRequest {
     pub epoch: u64,
     pub steps: Vec<Step>,
     pub abort: Vec<Step>,
     pub char_delay_ms: u64,
+    pub hold_ms: u64,
+    pub srs: srs::Link,
     pub focus_title: String,
     pub require_focus: bool,
     pub headline: String,
@@ -50,7 +56,12 @@ fn run_job(job: &InjectRequest, enigo: &mut Enigo, epoch: &AtomicU64) -> Result<
     if epoch.load(Ordering::SeqCst) != job.epoch {
         return Err("Cancelled.".into());
     }
-    let needle = job.focus_title.trim();
+    // SRS takes its commands over a local port, so the sim needs no focus.
+    let types = job
+        .steps
+        .iter()
+        .any(|step| matches!(step, Step::Chord { .. } | Step::Text { .. }));
+    let needle = if types { job.focus_title.trim() } else { "" };
     if !needle.is_empty() {
         let _ = focus::focus_title(needle);
         thread::sleep(Duration::from_millis(90));
@@ -75,22 +86,24 @@ fn run_job(job: &InjectRequest, enigo: &mut Enigo, epoch: &AtomicU64) -> Result<
         held: Vec::new(),
         epoch,
         expected: job.epoch,
+        srs: job.srs,
     };
-    let played = play(&job.steps, &mut out, job.char_delay_ms);
+    let played = play(&job.steps, &mut out, job.char_delay_ms, job.hold_ms);
     if played.is_err() && !job.abort.is_empty() {
-        let _ = play(&job.abort, &mut out, 0);
+        let _ = play(&job.abort, &mut out, 0, job.hold_ms);
     }
     out.release_all();
     played
 }
 
-fn play(steps: &[Step], out: &mut dyn Out, char_delay_ms: u64) -> Result<(), String> {
+fn play(steps: &[Step], out: &mut dyn Out, char_delay_ms: u64, hold_ms: u64) -> Result<(), String> {
     for step in steps {
         if out.cancelled() {
             return Err("Cancelled.".into());
         }
         match step {
             Step::Delay { ms } => out.wait(*ms),
+            Step::Srs { action } => out.srs(*action)?,
             Step::Text { text } => {
                 for ch in text.chars() {
                     if out.cancelled() {
@@ -110,7 +123,7 @@ fn play(steps: &[Step], out: &mut dyn Out, char_delay_ms: u64) -> Result<(), Str
                     out.wait(15);
                 }
                 out.down(*key)?;
-                out.wait(25);
+                out.wait(hold_ms);
                 out.up(*key)?;
                 if !modifiers.is_empty() {
                     out.wait(10);
@@ -128,6 +141,7 @@ trait Out {
     fn down(&mut self, key: NamedKey) -> Result<(), String>;
     fn up(&mut self, key: NamedKey) -> Result<(), String>;
     fn text(&mut self, text: &str) -> Result<(), String>;
+    fn srs(&mut self, action: srs::Action) -> Result<(), String>;
     fn wait(&mut self, ms: u64);
     fn cancelled(&self) -> bool;
 }
@@ -137,6 +151,7 @@ struct EnigoOut<'a> {
     held: Vec<NamedKey>,
     epoch: &'a AtomicU64,
     expected: u64,
+    srs: srs::Link,
 }
 
 impl EnigoOut<'_> {
@@ -168,6 +183,10 @@ impl Out for EnigoOut<'_> {
 
     fn text(&mut self, text: &str) -> Result<(), String> {
         self.enigo.text(text).map_err(|err| err.to_string())
+    }
+
+    fn srs(&mut self, action: srs::Action) -> Result<(), String> {
+        srs::run(action, self.srs, &|| self.cancelled())
     }
 
     fn wait(&mut self, ms: u64) {
@@ -346,6 +365,10 @@ mod tests {
             self.events.push(format!("text:{text}"));
             Ok(())
         }
+        fn srs(&mut self, action: srs::Action) -> Result<(), String> {
+            self.events.push(srs::describe(action));
+            Ok(())
+        }
         fn wait(&mut self, ms: u64) {
             self.events.push(format!("wait:{ms}"));
         }
@@ -359,7 +382,7 @@ mod tests {
         let mut steps = crate::keys::parse_sequence("rctrl+enter").unwrap();
         steps.push(Step::Text { text: "hi".into() });
         let mut out = Recording { events: Vec::new() };
-        play(&steps, &mut out, 0).unwrap();
+        play(&steps, &mut out, 0, CHAT_HOLD_MS).unwrap();
         let keys: Vec<_> = out
             .events
             .into_iter()
@@ -374,6 +397,25 @@ mod tests {
                 "up:Right Ctrl",
                 "text:h",
                 "text:i",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_command_key_stays_down_for_the_hold() {
+        let steps = crate::keys::parse_sequence("rctrl+5").unwrap();
+        let mut out = Recording { events: Vec::new() };
+        play(&steps, &mut out, 0, 80).unwrap();
+        assert_eq!(
+            out.events,
+            vec![
+                "down:Right Ctrl",
+                "wait:15",
+                "down:5",
+                "wait:80",
+                "up:5",
+                "wait:10",
+                "up:Right Ctrl",
             ]
         );
     }

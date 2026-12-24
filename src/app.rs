@@ -14,7 +14,7 @@ use crate::bus::WorkerEvent;
 use crate::config::{self, Command, Config, Game, Gesture, JoyBind, Mode, SttEngine};
 use crate::cues::{CueKind, CuePlayer};
 use crate::hotkey::{HotkeyHub, KeyRole};
-use crate::inject::InjectRequest;
+use crate::inject::{InjectRequest, CHAT_HOLD_MS};
 use crate::keys;
 use crate::phase::{self, Effect, Phase};
 use crate::plan::{self, PlanInput};
@@ -505,6 +505,19 @@ impl CallsignApp {
         self.push_log(LogKind::System, message);
     }
 
+    pub(crate) fn add_srs_commands(&mut self) {
+        let profile = self.config.active_mut();
+        let (added, replaced) = config::merge_commands(
+            &mut profile.commands,
+            &mut profile.next_id,
+            crate::srs::starter_commands(),
+        );
+        let message =
+            format!("SRS radio commands: {added} were new and {replaced} names were updated.");
+        self.import_note = message.clone();
+        self.push_log(LogKind::System, message);
+    }
+
     pub(crate) fn check_release(&self) {
         if self
             .release_busy
@@ -956,7 +969,8 @@ impl CallsignApp {
             self.push_log(kind, format!("{} — {}", dispatch.headline, dispatch.detail));
             return;
         }
-        let abort = if matches!(dispatch.cue, CueKind::ChatSent | CueKind::FriendlySent) {
+        let is_chat = matches!(dispatch.cue, CueKind::ChatSent | CueKind::FriendlySent);
+        let abort = if is_chat {
             self.config
                 .chat()
                 .active()
@@ -972,6 +986,16 @@ impl CallsignApp {
             steps: dispatch.steps,
             abort,
             char_delay_ms: self.config.chat().char_delay_ms,
+            hold_ms: if is_chat {
+                CHAT_HOLD_MS
+            } else {
+                self.config.command_hold_ms
+            },
+            srs: crate::srs::Link {
+                command_port: self.config.srs_command_port,
+                status_port: self.config.srs_status_port,
+                wrap_off: self.config.srs_wrap_off,
+            },
             focus_title: self.config.focus_title().to_string(),
             require_focus: self.config.require_focus,
             headline: dispatch.headline,

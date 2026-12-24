@@ -135,10 +135,15 @@ fn plan_command(input: &PlanInput<'_>, suggest: bool) -> Dispatch {
         };
     }
     let practice = if input.practice { "Practice. " } else { "" };
+    let verb = if steps.iter().any(|step| matches!(step, Step::Chord { .. })) {
+        "Press"
+    } else {
+        "Send"
+    };
     Dispatch {
         headline: command.name.clone(),
         detail: format!(
-            "{practice}Press {} · heard \"{}\"",
+            "{practice}{verb} {} · heard \"{}\"",
             keys::describe_sequence(&steps),
             input.text.trim()
         ),

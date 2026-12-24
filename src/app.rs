@@ -14,7 +14,7 @@ use crate::bus::WorkerEvent;
 use crate::config::{self, Command, Config, Game, Gesture, JoyBind, Mode, SttEngine};
 use crate::cues::{CueKind, CuePlayer};
 use crate::hotkey::{HotkeyHub, KeyRole};
-use crate::inject::InjectRequest;
+use crate::inject::{InjectRequest, CHAT_HOLD_MS};
 use crate::keys;
 use crate::phase::{self, Effect, Phase};
 use crate::plan::{self, PlanInput};
@@ -956,7 +956,8 @@ impl CallsignApp {
             self.push_log(kind, format!("{} — {}", dispatch.headline, dispatch.detail));
             return;
         }
-        let abort = if matches!(dispatch.cue, CueKind::ChatSent | CueKind::FriendlySent) {
+        let is_chat = matches!(dispatch.cue, CueKind::ChatSent | CueKind::FriendlySent);
+        let abort = if is_chat {
             self.config
                 .chat()
                 .active()
@@ -972,6 +973,11 @@ impl CallsignApp {
             steps: dispatch.steps,
             abort,
             char_delay_ms: self.config.chat().char_delay_ms,
+            hold_ms: if is_chat {
+                CHAT_HOLD_MS
+            } else {
+                self.config.command_hold_ms
+            },
             focus_title: self.config.focus_title().to_string(),
             require_focus: self.config.require_focus,
             headline: dispatch.headline,

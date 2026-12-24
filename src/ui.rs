@@ -936,9 +936,13 @@ fn setup_page(app: &mut CallsignApp, ui: &mut egui::Ui) {
             egui::Slider::new(&mut app.config.command_lead_ms, 0u64..=400)
                 .text("ms before the first key"),
         );
+        ui.add(
+            egui::Slider::new(&mut app.config.command_hold_ms, 25u64..=250)
+                .text("ms each key is held"),
+        );
         ui.label(
             RichText::new(
-                "Tab, 0, 8 needs a beat between keys so the radio menu can open. A sequence that already says delay:120 keeps that wait. A single key ignores the gap.",
+                "Tab, 0, 8 needs a beat between keys so the radio menu can open. A sequence that already says delay:120 keeps that wait. A single key ignores the gap. Raise the hold if another program, such as SRS, misses a key.",
             )
             .size(12.5)
             .color(theme::MUTED),

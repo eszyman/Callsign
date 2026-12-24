@@ -308,6 +308,10 @@ pub struct Config {
     /// Wait inserted between command keys that are not already spaced.
     #[serde(default = "default_command_gap")]
     pub command_gap_ms: u64,
+    /// How long each command key stays down. A program that polls the keyboard,
+    /// such as SRS (every 40 ms), misses a shorter tap.
+    #[serde(default = "default_command_hold")]
+    pub command_hold_ms: u64,
     /// Wait before the first key of a command.
     #[serde(default)]
     pub command_lead_ms: u64,
@@ -346,6 +350,9 @@ fn default_command_gesture() -> Gesture {
 }
 fn default_command_gap() -> u64 {
     100
+}
+fn default_command_hold() -> u64 {
+    80
 }
 fn default_focus_title() -> String {
     "IL-2".into()
@@ -390,6 +397,7 @@ impl Default for Config {
             chat_gesture: default_chat_gesture(),
             command_gesture: default_command_gesture(),
             command_gap_ms: default_command_gap(),
+            command_hold_ms: default_command_hold(),
             command_lead_ms: 0,
             send_keys: false,
             require_focus: true,
@@ -488,6 +496,7 @@ impl Config {
         normalize_profile(&mut self.gb);
         self.long_press_ms = self.long_press_ms.clamp(300, 1_500);
         self.command_gap_ms = self.command_gap_ms.min(400);
+        self.command_hold_ms = self.command_hold_ms.clamp(25, 250);
         self.command_lead_ms = self.command_lead_ms.min(600);
         self.max_record_ms = self.max_record_ms.clamp(3_000, 60_000);
         self.cue_volume = self.cue_volume.clamp(0.0, 0.4);
@@ -643,6 +652,7 @@ fn parse_value(
         chat_gesture: raw.chat_gesture,
         command_gesture: raw.command_gesture,
         command_gap_ms: raw.command_gap_ms,
+        command_hold_ms: raw.command_hold_ms,
         command_lead_ms: raw.command_lead_ms,
         send_keys: raw.send_keys,
         require_focus: raw.require_focus,
@@ -719,6 +729,8 @@ struct RawConfig {
     command_gesture: Gesture,
     #[serde(default = "default_command_gap")]
     command_gap_ms: u64,
+    #[serde(default = "default_command_hold")]
+    command_hold_ms: u64,
     #[serde(default)]
     command_lead_ms: u64,
     #[serde(default)]
@@ -1275,6 +1287,7 @@ mod tests {
         assert!(config.require_focus);
         assert!(config.cues);
         assert_eq!(config.command_gap_ms, 100);
+        assert_eq!(config.command_hold_ms, 80);
         assert_eq!(config.long_press_ms, 700);
         assert!((config.cue_volume - 0.12).abs() < 0.001);
         assert_eq!(config.command_max_extra, 4);

@@ -13,11 +13,15 @@ use crate::cues::CueKind;
 use crate::focus;
 use crate::keys::{NamedKey, Step};
 
+/// How long a chat key stays down.
+pub const CHAT_HOLD_MS: u64 = 25;
+
 pub struct InjectRequest {
     pub epoch: u64,
     pub steps: Vec<Step>,
     pub abort: Vec<Step>,
     pub char_delay_ms: u64,
+    pub hold_ms: u64,
     pub focus_title: String,
     pub require_focus: bool,
     pub headline: String,
@@ -76,15 +80,20 @@ fn run_job(job: &InjectRequest, enigo: &mut Enigo, epoch: &AtomicU64) -> Result<
         epoch,
         expected: job.epoch,
     };
-    let played = play(&job.steps, &mut out, job.char_delay_ms);
+    let played = play(&job.steps, &mut out, job.char_delay_ms, job.hold_ms);
     if played.is_err() && !job.abort.is_empty() {
-        let _ = play(&job.abort, &mut out, 0);
+        let _ = play(&job.abort, &mut out, 0, job.hold_ms);
     }
     out.release_all();
     played
 }
 
-fn play(steps: &[Step], out: &mut dyn Out, char_delay_ms: u64) -> Result<(), String> {
+fn play(
+    steps: &[Step],
+    out: &mut dyn Out,
+    char_delay_ms: u64,
+    hold_ms: u64,
+) -> Result<(), String> {
     for step in steps {
         if out.cancelled() {
             return Err("Cancelled.".into());
@@ -110,7 +119,7 @@ fn play(steps: &[Step], out: &mut dyn Out, char_delay_ms: u64) -> Result<(), Str
                     out.wait(15);
                 }
                 out.down(*key)?;
-                out.wait(25);
+                out.wait(hold_ms);
                 out.up(*key)?;
                 if !modifiers.is_empty() {
                     out.wait(10);
@@ -359,7 +368,7 @@ mod tests {
         let mut steps = crate::keys::parse_sequence("rctrl+enter").unwrap();
         steps.push(Step::Text { text: "hi".into() });
         let mut out = Recording { events: Vec::new() };
-        play(&steps, &mut out, 0).unwrap();
+        play(&steps, &mut out, 0, CHAT_HOLD_MS).unwrap();
         let keys: Vec<_> = out
             .events
             .into_iter()
@@ -374,6 +383,25 @@ mod tests {
                 "up:Right Ctrl",
                 "text:h",
                 "text:i",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_command_key_stays_down_for_the_hold() {
+        let steps = crate::keys::parse_sequence("rctrl+5").unwrap();
+        let mut out = Recording { events: Vec::new() };
+        play(&steps, &mut out, 0, 80).unwrap();
+        assert_eq!(
+            out.events,
+            vec![
+                "down:Right Ctrl",
+                "wait:15",
+                "down:5",
+                "wait:80",
+                "up:5",
+                "wait:10",
+                "up:Right Ctrl",
             ]
         );
     }

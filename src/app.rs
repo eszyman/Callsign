@@ -78,6 +78,15 @@ enum Press {
     CommandKey,
 }
 
+/// Which command is being edited, and the name and group it had when editing began.
+/// The list sorts it by these, so typing a new name or group does not move it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct EditingCommand {
+    pub(crate) id: u64,
+    pub(crate) name: String,
+    pub(crate) group: String,
+}
+
 pub struct CallsignApp {
     pub(crate) config: Config,
     pub(crate) phase: Phase,
@@ -92,6 +101,11 @@ pub struct CallsignApp {
     pub(crate) command_query: String,
     pub(crate) command_category: String,
     pub(crate) command_open: HashSet<u64>,
+    /// The command being edited. It stays in the list, in place, until it is
+    /// closed or another one is edited.
+    pub(crate) command_editing: Option<EditingCommand>,
+    /// A command just added, so the page scrolls to it once and selects its name.
+    pub(crate) command_jump: Option<u64>,
     pub(crate) confirm_clear_commands: bool,
     pub(crate) listen_stick: Option<StickCapture>,
     pub(crate) download: Option<DownloadView>,
@@ -181,6 +195,8 @@ impl CallsignApp {
             command_query: String::new(),
             command_category: String::new(),
             command_open: HashSet::new(),
+            command_editing: None,
+            command_jump: None,
             confirm_clear_commands: false,
             listen_stick: None,
             download: None,
@@ -374,6 +390,8 @@ impl CallsignApp {
         }
         self.config.set_game(game);
         self.command_open.clear();
+        self.command_editing = None;
+        self.command_jump = None;
         self.command_category.clear();
         self.confirm_clear_commands = false;
         self.import_note.clear();
@@ -390,12 +408,32 @@ impl CallsignApp {
             sequence: String::new(),
             enabled: false,
         });
+        self.edit_command(id, "New command".into(), "Flight".into());
+        self.command_jump = Some(id);
+    }
+
+    /// Open a command and hold its place in the list. `name` and `group` are the
+    /// ones it is sorted by now. Does nothing more if it is already being edited.
+    pub(crate) fn edit_command(&mut self, id: u64, name: String, group: String) {
+        self.command_open.insert(id);
+        if self.command_editing.as_ref().map(|editing| editing.id) != Some(id) {
+            self.command_editing = Some(EditingCommand { id, name, group });
+        }
+    }
+
+    pub(crate) fn close_command(&mut self, id: u64) {
+        self.command_open.remove(&id);
+        if self.command_editing.as_ref().map(|editing| editing.id) == Some(id) {
+            self.command_editing = None;
+        }
     }
 
     pub(crate) fn clear_commands(&mut self) {
         let count = self.config.commands().len();
         self.config.commands_mut().clear();
         self.command_open.clear();
+        self.command_editing = None;
+        self.command_jump = None;
         self.command_category.clear();
         self.confirm_clear_commands = false;
         self.push_log(LogKind::System, format!("Removed {count} commands."));

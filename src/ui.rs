@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 
 use egui::{Color32, CornerRadius, Layout, RichText, Stroke, TextStyle, Vec2};
 
-use crate::app::{CallsignApp, LogKind, Page};
+use crate::app::{CallsignApp, EditingCommand, LogKind, Page};
 use crate::config::{Command, Game, Gesture, Mode, SttEngine};
 use crate::cues::CueKind;
 use crate::keys;
@@ -620,17 +620,22 @@ fn commands_page(app: &mut CallsignApp, ui: &mut egui::Ui) {
                 .desired_width(f32::INFINITY),
         );
         text_menu(&mut response, &mut app.command_query, Field::Line);
-        let mut groups: Vec<String> = Vec::new();
-        for command in app.config.commands() {
-            if !groups.iter().any(|group| group == &command.group) {
-                groups.push(command.group.clone());
+        if response.changed() {
+            // Searching for something else folds the command being edited down to
+            // its row, so the open card does not push the results off the page.
+            let away = app.command_editing.as_ref().and_then(|editing| {
+                app.config
+                    .commands()
+                    .iter()
+                    .find(|command| command.id == editing.id)
+                    .filter(|command| !command_matches(command, &app.command_query))
+                    .map(|command| command.id)
+            });
+            if let Some(id) = away {
+                app.command_open.remove(&id);
             }
         }
-        groups.sort_by(|a, b| {
-            group_rank(a)
-                .cmp(&group_rank(b))
-                .then_with(|| a.to_lowercase().cmp(&b.to_lowercase()))
-        });
+        let groups = command_groups(app.config.commands(), app.command_editing.as_ref());
         if !app.command_category.is_empty()
             && !groups.iter().any(|group| group == &app.command_category)
         {
@@ -666,37 +671,34 @@ fn commands_page(app: &mut CallsignApp, ui: &mut egui::Ui) {
         });
         let query = app.command_query.clone();
         let category = app.command_category.clone();
-        let mut visible: Vec<(String, Vec<usize>)> = Vec::new();
-        for group in &groups {
-            if !category.is_empty() && group != &category {
-                continue;
-            }
-            let mut indexes: Vec<usize> = app
-                .config
-                .commands()
-                .iter()
-                .enumerate()
-                .filter(|(_, command)| command.group == *group && command_matches(command, &query))
-                .map(|(index, _)| index)
-                .collect();
-            indexes.sort_by(|&left, &right| {
-                let commands = app.config.commands();
-                commands[left]
-                    .name
-                    .to_lowercase()
-                    .cmp(&commands[right].name.to_lowercase())
-                    .then(commands[left].id.cmp(&commands[right].id))
-            });
-            if !indexes.is_empty() {
-                visible.push((group.clone(), indexes));
-            }
-        }
-        let shown: usize = visible.iter().map(|(_, indexes)| indexes.len()).sum();
+        let visible = visible_commands(
+            app.config.commands(),
+            &groups,
+            &query,
+            &category,
+            app.command_editing.as_ref(),
+        );
+        // The command being edited is listed even when it does not match.
+        let matched = |command: &Command| {
+            (category.is_empty() || command.group == category) && command_matches(command, &query)
+        };
+        let shown = app
+            .config
+            .commands()
+            .iter()
+            .filter(|command| matched(command))
+            .count();
         let total = app.config.commands().len();
         let count = if shown == total {
             format!("{total} commands, grouped by category")
         } else {
             format!("{shown} of {total}, grouped by category")
+        };
+        let listed: usize = visible.iter().map(|(_, indexes)| indexes.len()).sum();
+        let count = if listed > shown {
+            format!("{count}, plus the one you are editing")
+        } else {
+            count
         };
         ui.label(RichText::new(count).size(12.5).color(theme::MUTED));
         if shown == 0 {
@@ -715,8 +717,12 @@ fn commands_page(app: &mut CallsignApp, ui: &mut egui::Ui) {
             ui.add_space(4.0);
             for index in indexes {
                 let id = app.config.commands()[index].id;
+                let force_open = force_open && matched(&app.config.commands()[index]);
                 let open = force_open || app.command_open.contains(&id);
-                ui.push_id(id, |ui| {
+                // A fixed id: `push_id` also counts the widgets above the row, so a
+                // field would lose the caret when one of those came or went.
+                let row = egui::UiBuilder::new().scope_id(egui::Id::unique(("command-row", id)));
+                ui.scope_builder(row, |ui| {
                     command_row(app, ui, index, open, force_open, &mut remove);
                 });
                 ui.add_space(6.0);
@@ -724,9 +730,69 @@ fn commands_page(app: &mut CallsignApp, ui: &mut egui::Ui) {
         }
         if let Some(id) = remove {
             app.config.commands_mut().retain(|command| command.id != id);
-            app.command_open.remove(&id);
+            app.close_command(id);
         }
     });
+}
+
+/// The name and group the list sorts a command by. The one being edited keeps
+/// the pair it had when editing began.
+fn list_place<'a>(command: &'a Command, editing: Option<&'a EditingCommand>) -> (&'a str, &'a str) {
+    match editing {
+        Some(editing) if editing.id == command.id => (&editing.name, &editing.group),
+        _ => (&command.name, &command.group),
+    }
+}
+
+/// Every category in use, in display order.
+fn command_groups(commands: &[Command], editing: Option<&EditingCommand>) -> Vec<String> {
+    let mut groups: Vec<String> = Vec::new();
+    for command in commands {
+        for group in [command.group.as_str(), list_place(command, editing).1] {
+            if !groups.iter().any(|known| known == group) {
+                groups.push(group.to_string());
+            }
+        }
+    }
+    groups.sort_by(|a, b| {
+        group_rank(a)
+            .cmp(&group_rank(b))
+            .then_with(|| a.to_lowercase().cmp(&b.to_lowercase()))
+    });
+    groups
+}
+
+/// Indexes to list under each category. The command being edited is always
+/// included, so a search or category filter cannot hide it part way through.
+fn visible_commands(
+    commands: &[Command],
+    groups: &[String],
+    query: &str,
+    category: &str,
+    editing: Option<&EditingCommand>,
+) -> Vec<(String, Vec<usize>)> {
+    let mut visible = Vec::new();
+    for group in groups {
+        let mut indexes: Vec<usize> = commands
+            .iter()
+            .enumerate()
+            .filter(|(_, command)| {
+                list_place(command, editing).1 == group
+                    && (editing.is_some_and(|editing| editing.id == command.id)
+                        || ((category.is_empty() || command.group == category)
+                            && command_matches(command, query)))
+            })
+            .map(|(index, _)| index)
+            .collect();
+        indexes.sort_by_cached_key(|&index| {
+            let command = &commands[index];
+            (list_place(command, editing).0.to_lowercase(), command.id)
+        });
+        if !indexes.is_empty() {
+            visible.push((group.clone(), indexes));
+        }
+    }
+    visible
 }
 
 fn command_row(
@@ -747,9 +813,11 @@ fn command_row(
         ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
             if !force_open && ui.button(if open { "Close" } else { "Edit" }).clicked() {
                 if open {
-                    app.command_open.remove(&id);
+                    app.close_command(id);
                 } else {
-                    app.command_open.insert(id);
+                    let command = &app.config.commands()[index];
+                    let (name, group) = (command.name.clone(), command.group.clone());
+                    app.edit_command(id, name, group);
                 }
             }
             ui.label(
@@ -760,14 +828,18 @@ fn command_row(
         });
     });
     if open {
-        theme::card().show(ui, |ui| {
+        let before = app.config.commands()[index].clone();
+        let card = theme::card().show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.checkbox(&mut app.config.commands_mut()[index].enabled, "Enabled");
                 if ui.button("Remove").clicked() {
                     *remove = Some(id);
                 }
             });
-            labeled(ui, "Name", &mut app.config.commands_mut()[index].name);
+            let name = labeled(ui, "Name", &mut app.config.commands_mut()[index].name);
+            if app.command_jump == Some(id) {
+                focus_and_select(ui, &name, &app.config.commands()[index].name);
+            }
             labeled(ui, "Group", &mut app.config.commands_mut()[index].group);
             ui.label(
                 RichText::new("Phrases, one per line")
@@ -800,7 +872,29 @@ fn command_row(
                 );
             }
         });
+        if app.command_jump == Some(id) {
+            app.command_jump = None;
+            card.response.scroll_to_me(Some(egui::Align::Center));
+        }
+        let after = &app.config.commands()[index];
+        if (
+            &before.name,
+            &before.group,
+            &before.phrases,
+            &before.sequence,
+        ) != (&after.name, &after.group, &after.phrases, &after.sequence)
+        {
+            app.edit_command(id, before.name, before.group);
+        }
     }
+}
+
+/// Put the caret in a field with its text selected, so typing replaces it.
+fn focus_and_select(ui: &egui::Ui, response: &egui::Response, text: &str) {
+    let mut state = egui::text_edit::TextEditState::load(ui.ctx(), response.id).unwrap_or_default();
+    set_cursor(&mut state, 0, text.chars().count());
+    state.store(ui.ctx(), response.id);
+    response.request_focus();
 }
 
 fn command_keys(sequence: &str) -> String {
@@ -1357,11 +1451,12 @@ fn sequence_preview(ui: &mut egui::Ui, sequence: &str) {
     }
 }
 
-fn labeled(ui: &mut egui::Ui, label: &str, text: &mut String) {
+fn labeled(ui: &mut egui::Ui, label: &str, text: &mut String) -> egui::Response {
     ui.add_space(4.0);
     ui.label(RichText::new(label).size(12.0).color(theme::FAINT));
     let mut response = ui.add(egui::TextEdit::singleline(text).desired_width(f32::INFINITY));
     text_menu(&mut response, text, Field::Line);
+    response
 }
 
 fn labeled_mono(ui: &mut egui::Ui, label: &str, text: &mut String) {
@@ -1791,5 +1886,50 @@ mod tests {
         assert!(command_matches(&gear, "flight g"));
         assert!(!command_matches(&gear, "flaps"));
         assert!(!command_matches(&gear, "gear canopy"));
+    }
+
+    fn list(
+        commands: &[Command],
+        query: &str,
+        category: &str,
+        editing: Option<&EditingCommand>,
+    ) -> Vec<u64> {
+        let groups = command_groups(commands, editing);
+        visible_commands(commands, &groups, query, category, editing)
+            .into_iter()
+            .flat_map(|(_, indexes)| indexes)
+            .map(|index| commands[index].id)
+            .collect()
+    }
+
+    #[test]
+    fn the_command_being_edited_stays_in_a_search_and_keeps_its_place() {
+        let mut commands = vec![
+            sample("Airbrake", "Flight", "airbrake", "b"),
+            sample("Gear down", "Flight", "gear down", "g"),
+            sample("Gear up", "Flight", "gear up", "g"),
+            sample("Drop bombs", "Weapons", "drop bombs", "space"),
+        ];
+        for (id, command) in (1..).zip(commands.iter_mut()) {
+            command.id = id;
+        }
+        assert_eq!(list(&commands, "gear", "", None), [2, 3]);
+
+        let editing = EditingCommand {
+            id: 2,
+            name: "Gear down".into(),
+            group: "Flight".into(),
+        };
+        // Renamed and regrouped so that nothing about it matches any more.
+        commands[1] = Command {
+            id: 2,
+            ..sample("Zoom", "Views", "zoom", "z")
+        };
+        assert_eq!(list(&commands, "gear", "", None), [3]);
+        assert_eq!(list(&commands, "gear", "", Some(&editing)), [2, 3]);
+        assert_eq!(list(&commands, "", "Flight", Some(&editing)), [1, 2, 3]);
+        assert_eq!(list(&commands, "bombs", "Weapons", Some(&editing)), [2, 4]);
+        // Closed: it is filtered and sorted by its new name and group.
+        assert_eq!(list(&commands, "zoom", "", None), [2]);
     }
 }

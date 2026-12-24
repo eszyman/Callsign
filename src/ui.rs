@@ -721,7 +721,7 @@ fn commands_page(app: &mut CallsignApp, ui: &mut egui::Ui) {
                 let open = force_open || app.command_open.contains(&id);
                 // A fixed id: `push_id` also counts the widgets above the row, so a
                 // field would lose the caret when one of those came or went.
-                let row = egui::UiBuilder::new().scope_id(egui::Id::new(("command-row", id)));
+                let row = egui::UiBuilder::new().scope_id(egui::Id::unique(("command-row", id)));
                 ui.scope_builder(row, |ui| {
                     command_row(app, ui, index, open, force_open, &mut remove);
                 });

@@ -312,6 +312,15 @@ pub struct Config {
     /// such as SRS (every 40 ms), misses a shorter tap.
     #[serde(default = "default_command_hold")]
     pub command_hold_ms: u64,
+    /// UDP port where the SRS client takes commands.
+    #[serde(default = "default_srs_command_port")]
+    pub srs_command_port: u16,
+    /// Port where newer SRS clients report their channels.
+    #[serde(default = "default_srs_status_port")]
+    pub srs_status_port: u16,
+    /// Set once Wrap Next Radio is off in SRS. Older SRS clients need it.
+    #[serde(default)]
+    pub srs_wrap_off: bool,
     /// Wait before the first key of a command.
     #[serde(default)]
     pub command_lead_ms: u64,
@@ -353,6 +362,12 @@ fn default_command_gap() -> u64 {
 }
 fn default_command_hold() -> u64 {
     80
+}
+fn default_srs_command_port() -> u16 {
+    4330
+}
+fn default_srs_status_port() -> u16 {
+    4350
 }
 fn default_focus_title() -> String {
     "IL-2".into()
@@ -398,6 +413,9 @@ impl Default for Config {
             command_gesture: default_command_gesture(),
             command_gap_ms: default_command_gap(),
             command_hold_ms: default_command_hold(),
+            srs_command_port: default_srs_command_port(),
+            srs_status_port: default_srs_status_port(),
+            srs_wrap_off: false,
             command_lead_ms: 0,
             send_keys: false,
             require_focus: true,
@@ -653,6 +671,9 @@ fn parse_value(
         command_gesture: raw.command_gesture,
         command_gap_ms: raw.command_gap_ms,
         command_hold_ms: raw.command_hold_ms,
+        srs_command_port: raw.srs_command_port,
+        srs_status_port: raw.srs_status_port,
+        srs_wrap_off: raw.srs_wrap_off,
         command_lead_ms: raw.command_lead_ms,
         send_keys: raw.send_keys,
         require_focus: raw.require_focus,
@@ -731,6 +752,12 @@ struct RawConfig {
     command_gap_ms: u64,
     #[serde(default = "default_command_hold")]
     command_hold_ms: u64,
+    #[serde(default = "default_srs_command_port")]
+    srs_command_port: u16,
+    #[serde(default = "default_srs_status_port")]
+    srs_status_port: u16,
+    #[serde(default)]
+    srs_wrap_off: bool,
     #[serde(default)]
     command_lead_ms: u64,
     #[serde(default)]

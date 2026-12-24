@@ -123,9 +123,20 @@ Open Controls in the sim and check a binding before you rely on the phrase. A sq
 
 ## Controlling IL2-SRS by voice
 
-[IL2-SRS Community Edition](https://github.com/riaanjutte/IL2-SimpleRadioStandalone) reads the keyboard in the background, so a Callsign command can work its radios while the sim has focus. In SRS, open Controls and bind a spare key to an action, such as Radio Channel 5. In Callsign, add a command with a phrase such as "radio channel five" and the same key. IL-2 sees the key as well, so pick one that is free in the sim.
+Callsign can work the radios in [IL2-SRS Community Edition](https://github.com/riaanjutte/IL2-SimpleRadioStandalone) without any keybinds. It sends commands to the port the SRS client opens on the same PC (4330), so the sim does not need focus. Key output has to be on in Setup.
 
-SRS checks the keyboard about every 40 ms. If it misses a command, raise the key hold in Setup. Callsign taps keys, so this does not work for SRS push-to-talk.
+On the Commands page, **Add SRS radio commands** adds phrases for both radios: "channel five" (radio 1), "radio two channel five", "radio one channel up", "mute radio two", "unmute radio two", "radio one half volume", "select radio two". To write your own, put one of these where the keys go:
+
+| Action | Sequence |
+| --- | --- |
+| Radio 1 to channel 5 | `srs:channel:1:5` |
+| Next or previous channel | `srs:up:1`, `srs:down:1` |
+| Select radio 2, or the intercom | `srs:select:2`, `srs:select:0` |
+| Radio 1 to half volume | `srs:volume:1:50` |
+
+SRS only accepts single steps on that port, so Callsign reaches a channel by stepping. SRS builds with the local status API (after 1.0.6.0 beta 1) say which channel they are on, and Callsign steps from there and checks the result. For older versions, turn off **Wrap Next Radio** in SRS and tick the matching box in Setup. Callsign then steps down to channel 1 and counts up. It cannot check the result, and the radio passes through other channels on the way.
+
+Mute sets the volume to 0 and unmute sets it to 100%. The microphone mute, read status, and push-to-talk are not on that port. The first two still work as SRS keybinds: bind a key in SRS and use it in a Callsign command. SRS checks the keyboard about every 40 ms, so raise the key hold in Setup if it misses one. Callsign taps keys, so neither way works for push-to-talk.
 
 ## Updates
 

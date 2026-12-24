@@ -133,6 +133,8 @@ fn normalize_token(token: &str) -> String {
         "eight" => "8",
         "nine" | "niner" => "9",
         "ten" => "10",
+        "eleven" => "11",
+        "twelve" => "12",
         other => other,
     }
     .to_string()

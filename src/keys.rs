@@ -1,7 +1,8 @@
 //! Key sequences written the way a pilot would say the binding.
 //!
 //! `rctrl+enter` is one chord. `grave, delay:120, 1` is a radio menu:
-//! open it, wait, then press 1. Names are case-insensitive.
+//! open it, wait, then press 1. `srs:channel:1:5` goes to the SRS client
+//! instead of the keyboard. Names are case-insensitive.
 
 use std::str::FromStr;
 
@@ -64,6 +65,9 @@ pub enum Step {
     Text {
         text: String,
     },
+    Srs {
+        action: crate::srs::Action,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -103,6 +107,11 @@ pub fn parse_sequence(input: &str) -> Result<Vec<Step>, String> {
                 .parse()
                 .map_err(|_| format!("\"{part}\" needs a number of milliseconds."))?;
             steps.push(Step::Delay { ms });
+            continue;
+        }
+        if let Some(rest) = strip_prefix_ignore_case(part, "srs:") {
+            let action = crate::srs::parse(rest)?;
+            steps.push(Step::Srs { action });
             continue;
         }
         let (modifiers, key) = split_chord(part)?;
@@ -325,6 +334,7 @@ pub fn describe_sequence(steps: &[Step]) -> String {
             Step::Chord { modifiers, key } => describe_chord(modifiers, *key),
             Step::Delay { ms } => format!("wait {ms} ms"),
             Step::Text { text } => format!("type \"{text}\""),
+            Step::Srs { action } => crate::srs::describe(*action),
         })
         .collect::<Vec<_>>()
         .join(", ")

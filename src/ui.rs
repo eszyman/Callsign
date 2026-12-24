@@ -557,6 +557,9 @@ fn commands_page(app: &mut CallsignApp, ui: &mut egui::Ui) {
             if app.config.game == Game::Korea && ui.button("Load built-in Korea list").clicked() {
                 app.load_builtin_korea();
             }
+            if ui.button("Add SRS radio commands").clicked() {
+                app.add_srs_commands();
+            }
             let has_commands = !app.config.commands().is_empty();
             if ui
                 .add_enabled(has_commands, egui::Button::new("Remove all"))
@@ -1157,6 +1160,33 @@ fn setup_page(app: &mut CallsignApp, ui: &mut egui::Ui) {
             &mut app.config.require_focus,
             "Refuse to type if that window is not focused",
         );
+        ui.add_space(18.0);
+        section(ui, "SRS radio");
+        ui.label(
+            RichText::new(
+                "Commands such as srs:channel:1:5 go straight to the IL2-SRS client on this PC, with no keys. Add SRS radio commands, on the Commands page, makes a set. They follow the switch above that sends keys.",
+            )
+            .color(theme::MUTED)
+            .size(13.0),
+        );
+        ui.checkbox(
+            &mut app.config.srs_wrap_off,
+            "Wrap Next Radio is off in SRS",
+        );
+        ui.label(
+            RichText::new(
+                "SRS 1.0.6.0 beta 1 and earlier need this to reach a numbered channel. Turn the setting off in SRS first, or Callsign lands on the wrong channel.",
+            )
+            .color(theme::MUTED)
+            .size(13.0),
+        );
+        ui.horizontal(|ui| {
+            ui.add(egui::DragValue::new(&mut app.config.srs_command_port).range(1..=65535));
+            ui.label("SRS command port");
+            ui.add_space(12.0);
+            ui.add(egui::DragValue::new(&mut app.config.srs_status_port).range(1..=65535));
+            ui.label("SRS status port");
+        });
         ui.add_space(8.0);
         egui::CollapsingHeader::new("Timing and matching")
             .default_open(false)

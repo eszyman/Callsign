@@ -21,6 +21,7 @@ mod presets;
 mod release;
 mod resample;
 mod sanitize;
+mod srs;
 mod sticks;
 mod stt;
 mod theme;

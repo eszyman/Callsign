@@ -158,16 +158,62 @@ fn operate(app: &mut CallsignApp, ui: &mut egui::Ui) {
             ui.add_space(16.0);
             ui.vertical(|ui| {
                 ui.set_min_width(ui.available_width());
+                // This column's log gives up the height. The left one can't scroll.
+                update_banner(app, ui);
                 outcome_column(app, ui);
             });
         });
     } else {
         egui::ScrollArea::vertical().show(ui, |ui| {
+            update_banner(app, ui);
             status_column(app, ui);
             ui.add_space(14.0);
             outcome_column(app, ui);
         });
     }
+}
+
+/// Shown on the Desk only when GitHub has a newer release than this copy.
+fn update_banner(app: &CallsignApp, ui: &mut egui::Ui) {
+    let newer = app
+        .release
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .newer()
+        .cloned();
+    let Some(published) = newer else {
+        return;
+    };
+    theme::card()
+        .fill(theme::AMBER_DIM)
+        .stroke(Stroke::new(1.0, theme::AMBER))
+        .inner_margin(egui::Margin::symmetric(16, 10))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(
+                        RichText::new(format!("Callsign {} is available.", published.tag))
+                            .color(theme::AMBER)
+                            .size(15.0),
+                    );
+                    ui.label(
+                        RichText::new(format!("This copy is {}.", release::VERSION))
+                            .color(theme::MUTED)
+                            .size(13.0),
+                    );
+                });
+                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui
+                        .button("Get it on GitHub")
+                        .on_hover_text(&published.page)
+                        .clicked()
+                    {
+                        ui.ctx().open_url(egui::OpenUrl::new_tab(&published.page));
+                    }
+                });
+            });
+        });
+    ui.add_space(12.0);
 }
 
 fn status_column(app: &mut CallsignApp, ui: &mut egui::Ui) {
@@ -340,23 +386,6 @@ fn status_column(app: &mut CallsignApp, ui: &mut egui::Ui) {
                 .color(theme::GREEN)
                 .size(13.0),
             );
-        }
-        if let Ok(look) = app.release.lock() {
-            if let ReleaseLook::Ready {
-                published,
-                order: VersionOrder::Behind,
-            } = &*look
-            {
-                ui.add_space(6.0);
-                ui.label(
-                    RichText::new(format!(
-                        "A newer release, {}, is on GitHub. Setup has the link.",
-                        published.tag
-                    ))
-                    .color(theme::AMBER)
-                    .size(12.5),
-                );
-            }
         }
     });
 }

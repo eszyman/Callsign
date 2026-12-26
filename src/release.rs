@@ -30,6 +30,19 @@ pub enum ReleaseLook {
     Failed(String),
 }
 
+impl ReleaseLook {
+    /// The published release, when it is newer than this copy.
+    pub fn newer(&self) -> Option<&PublishedRelease> {
+        match self {
+            Self::Ready {
+                published,
+                order: VersionOrder::Behind,
+            } => Some(published),
+            _ => None,
+        }
+    }
+}
+
 pub fn fetch_latest_release() -> Result<PublishedRelease, String> {
     let client = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(8))
@@ -113,5 +126,22 @@ mod tests {
             compare_versions("1.0.0", "v0.9.9").unwrap(),
             VersionOrder::Ahead
         );
+    }
+
+    #[test]
+    fn only_a_newer_release_is_offered() {
+        let published = PublishedRelease {
+            tag: "v9.0.0".into(),
+            page: "https://example.com".into(),
+        };
+        let look = |order| ReleaseLook::Ready {
+            published: published.clone(),
+            order,
+        };
+        assert_eq!(look(VersionOrder::Behind).newer(), Some(&published));
+        assert_eq!(look(VersionOrder::Same).newer(), None);
+        assert_eq!(look(VersionOrder::Ahead).newer(), None);
+        assert_eq!(ReleaseLook::Checking.newer(), None);
+        assert_eq!(ReleaseLook::Failed("offline".into()).newer(), None);
     }
 }

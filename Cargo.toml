@@ -12,7 +12,7 @@ default = ["whisper"]
 whisper = ["dep:whisper-rs"]
 
 [dependencies]
-eframe = { version = "0.37", default-features = false, features = ["clipboard", "default_fonts", "glow", "persistence", "wayland", "x11"] }
+eframe = { version = "0.37", default-features = false, features = ["clipboard", "default_fonts", "glow", "links", "persistence", "wayland", "x11"] }
 egui = "0.37"
 global-hotkey = "0.9"
 enigo = "0.6"
